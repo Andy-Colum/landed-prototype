@@ -2,7 +2,7 @@
   "functions": {
     "api/*.js": {
       "maxDuration": 300,
-      "includeFiles": "{config.json,simulated_responses.json,backend/sample_resume.txt}"
+      "includeFiles": "{config.json,simulated_responses.json,backend/sample_resume.txt,node_modules/@fontsource/carlito/files/carlito-latin-*.woff}"
     }
   }
 }

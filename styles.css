@@ -91,3 +91,10 @@ mark.claim{background:#fbd5d1;outline:1.5px solid var(--red)}
 .line.hasclaim{background:#fff7f6}
 .claimbox{background:#fdecea;border:1px solid var(--red);border-radius:8px;padding:8px 10px;margin-top:8px}
 .line.auto{padding:6px 0}
+
+/* Part 5: prefill tags, file errors, "Check this" facts, honest chance bands */
+.b-check{background:#c2410c}
+.b-guess{background:var(--amber-l);color:#7a5200;border:1px solid var(--amber)}
+.fact.check{background:#fff7ed;border-radius:8px;padding-left:8px;padding-right:8px}
+.bad{background:#fdecea;border:1px solid var(--red);padding:10px 14px;border-radius:10px;margin:10px 0}
+.prefill-status{margin-top:8px;font-size:13px}

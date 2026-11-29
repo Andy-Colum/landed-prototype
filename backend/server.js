@@ -5,7 +5,8 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { matchJobs, parseResume, loadConfig } from "./ai.js";
+import { matchJobs, parseResume, readProfile, tailorResume, loadConfig } from "./ai.js";
+import { buildResumePdf } from "./pdf.js";
 import { writeLog, LOG_FILE } from "./logger.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -24,7 +25,7 @@ async function readBody(req) {
   const chunks = [];
   for await (const c of req) {
     size += c.length;
-    if (size > 25 * 1024 * 1024) throw new Error("Request too large (max 25 MB).");
+    if (size > 25 * 1024 * 1024) throw new Error("This file is too large. Please upload a resume PDF under 4 MB.");
     chunks.push(c);
   }
   return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
@@ -33,15 +34,27 @@ async function readBody(req) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
   try {
-    // The two AI steps. Each: resume in, structured JSON out.
-    const AI_ROUTES = { "/api/parse-resume": parseResume, "/api/match-jobs": matchJobs };
+    // The AI steps. read-profile fills in the setup form; parse-resume makes the facts; match-jobs ranks roles.
+    const AI_ROUTES = { "/api/read-profile": readProfile, "/api/parse-resume": parseResume, "/api/match-jobs": matchJobs, "/api/tailor-resume": tailorResume };
     if (req.method === "POST" && AI_ROUTES[url.pathname]) {
       const body = await readBody(req);
       try {
         return sendJson(res, 200, await AI_ROUTES[url.pathname](body));
       } catch (err) {
-        console.error("AI request failed:", err.message);
-        return sendJson(res, 502, { error: err.message, request_id: err.request_id });
+        console.error(err.httpStatus ? "Stopped:" : "AI request failed:", err.message);
+        // 422 = something the student can fix (bad file, not a resume); 502 = the AI call itself failed.
+        return sendJson(res, err.httpStatus || 502, { error: err.message, code: err.code || null, request_id: err.request_id || null });
+      }
+    }
+    // The final tailored resume as a PDF, built from the lines the student approved (no AI).
+    if (req.method === "POST" && url.pathname === "/api/resume-pdf") {
+      const body = await readBody(req);
+      try {
+        const { pdf, pages } = await buildResumePdf(body);
+        res.writeHead(200, { "Content-Type": "application/pdf", "Content-Length": pdf.length, "X-Resume-Pages": String(pages) });
+        return res.end(pdf);
+      } catch (err) {
+        return sendJson(res, err.httpStatus || 500, { error: err.message, code: err.code || null });
       }
     }
     // Feedback clicks from the prototype (accept, reject, correct) go into the same log.
