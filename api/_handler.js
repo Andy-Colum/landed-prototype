@@ -7,8 +7,8 @@ export const aiHandler = (fn) => async (req, res) => {
     const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {};
     res.status(200).json(await fn(body));
   } catch (err) {
-    console.error("AI request failed:", err.message);
-    res.status(502).json({ error: err.message, request_id: err.request_id });
+    console.error(err.httpStatus ? "Stopped:" : "AI request failed:", err.message);
+    res.status(err.httpStatus || 502).json({ error: err.message, code: err.code || null, request_id: err.request_id || null });
   }
 };
 export { writeLog };
