@@ -338,7 +338,7 @@ function roleCard(role, rank) {
     <select data-bind="skipReason"><option value="">No reason</option><option>Not interested in this company</option><option>Wrong location</option><option>Wrong type of role</option><option>Timing doesn't work</option></select>
     <div class="row" style="margin-top:8px"><button class="btn sm pri" data-act="confirmSkip" data-id="${role.id}">Confirm skip</button><button class="btn sm" data-act="cancelSkip">Cancel</button></div></div>`
   : `<div class="row" style="margin-top:8px"><button class="btn sm" data-act="openRole" data-id="${role.id}">Open</button>
-    ${st === 'applied' ? '' : `<button class="btn sm pri" data-act="prepare" data-id="${role.id}" ${o === 'not' ? 'disabled' : ''}>Prepare application</button>${stretch ? `<button class="btn sm" data-act="swapStretch" data-id="${role.id}">Swap for a safer role</button>` : `<button class="btn sm" data-act="skip" data-id="${role.id}">Skip</button>`}`}</div>`}</div>`;
+    ${st === 'applied' ? '' : `<button class="btn sm pri" data-act="prepare" data-id="${role.id}" ${o === 'not' ? 'disabled' : ''}>Prepare application</button>${stretch && !S.ai ? `<button class="btn sm" data-act="swapStretch" data-id="${role.id}">Swap for a safer role</button>` : `<button class="btn sm" data-act="skip" data-id="${role.id}">Skip</button>`}`}</div>`}</div>`;
 }
 function vRecs() {
   if (S.paused) return `<div class="good"><b>Your search is paused.</b> Daily shortlists are off. <button class="btn sm" data-act="resumeSearch">Resume search</button></div>`;
@@ -353,6 +353,7 @@ function vRecs() {
   ${S.ai?.summary ? `<div class="ai-box small"><span class="badge b-blue">AI read your resume</span> ${esc(S.ai.summary)}${S.ai.stage ? `<div style="margin-top:4px"><b>Career stage:</b> ${esc(S.ai.stage)}</div>` : ''}</div>` : ''}
   <div class="row sp"><div><h2>Top roles for you</h2><div class="mute small">${esc(D.search.shortlistDate)} · ${src} <span class="info" tabindex="0" role="img" aria-label="${esc(WHY5)}" data-tip="${esc(WHY5)}">i</span></div></div>
   <button class="btn pri" data-act="findNow" ${S.searching ? 'disabled' : ''}>${S.searching ? 'Searching…' : 'Find new roles now'}</button></div><div style="height:12px"></div>
+  ${S.ai?.source === 'web_search' && Object.values(S.ai.roles).filter(r => r.relevant).length < 5 ? `<div class="notice"><b>Only ${Object.values(S.ai.roles).filter(r => r.relevant).length} relevant role${Object.values(S.ai.roles).filter(r => r.relevant).length === 1 ? '' : 's'} found.</b> The live search came back thin, even after a wider second pass. Click <b>Find new roles now</b> to search again. Nothing here is sample data.</div>` : ''}
   ${S.searching ? '<div class="card"><div class="spin"></div><p style="text-align:center" class="mute">Searching the career portal and company sites…</p></div>' : ''}
   ${list.map((r, i) => roleCard(r, i + 1)).join('') || (S.ai ? '<div class="card mute">The AI found no relevant roles in this batch. See the hidden roles below.</div>' : '')}
   ${st.map(r => roleCard(r, 0)).join('')}
@@ -426,6 +427,9 @@ async function finishOvernight(direct) {
     const kept = shown.filter(r => !r.relevant);
     if (kept.length) log('high_chance_kept', { roles: kept.map(r => ({ id: r.role_id, ai_reason: r.relevance_reason })) });
     S.shortlist = shown.map(r => r.role_id);
+    // Top 4 are the ranked picks; the next one is the wild card (a reach worth trying). Needs at least 5 roles.
+    const wild = shown[4] && S.webRoles.find(w => w.id === shown[4].role_id);
+    if (wild) { wild.stretch = true; wild.stretchNote = 'Wild card: ' + (shown[4].why || shown[4].relevance_reason || 'a reach worth trying.'); }
   } else S.shortlist = D.roles.map(r => r.id); // simulated mode: the demo's sample shortlist
   log('shortlist_generated', { source: S.ai ? 'ai' : 'simulated', not_relevant: S.ai ? Object.values(S.ai.roles).filter(r => !r.relevant).map(r => ({ id: r.role_id, reason: r.relevance_reason })) : [],
     roles: ranked().map((r, i) => ({ id: r.id, rank: i + 1, eligibility: overall(r), band: band(r)[0], early: isEarly(r), requirements: r.requirements.map(q => ({ id: q.id, result: evalReq(r, q).s })) })),
@@ -839,6 +843,8 @@ const A = {
   skipOvernight() { if (window._ov) { clearInterval(window._ov); window._ov = null; } finishOvernight(); },
   openShortlist() { log('shortlist_opened'); go({ view: null, tab: 'recs' }); },
   findNow() {
+    // With the live AI search on, search again for real. The canned "new role" below is only for the simulated demo.
+    if (S.ai) { log('on_demand_search', { found: 'rerun_live_search' }); Object.assign(S, { shortlist: null, ai: null, webRoles: [], matchError: null, matchStale: false }); return A.startOvernight(); }
     S.searching = true; upd();
     setTimeout(() => {
       S.searching = false;

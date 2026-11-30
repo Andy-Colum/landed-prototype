@@ -223,7 +223,13 @@ The candidate is described ONLY by their verified facts (<candidate_facts>) and 
    "site:boards.greenhouse.io product manager fintech New York", "site:jobs.lever.co ...", "site:jobs.ashbyhq.com ...".
    Match seniority to the candidate's program and full-time experience (internships do not count toward years of experience). Skip Staff, Principal, Director and VP roles, and skip entry-level "new grad 0-2 years" roles when the candidate has many more years, unless their experience clearly fits.
 3. Open the most promising postings to check they are open, and read the type, location, start date, deadline and requirements. Do not spend more than one attempt on a page that will not load.
-4. Aim for 8 to 10 distinct, open roles. If MBA programs have closed for the season, fill the list with fitting post-MBA-level roles and say so in one line. Include a mix: some stretch roles and some where the candidate is a strong fit.
+4. MINIMUM: report at least 8 distinct open roles, and never fewer than 5. If your searches so far have found fewer than 8 usable roles, keep searching with broader queries before you finish:
+   - drop the exact program label and search by function (product, strategy, operations, business development, analytics, consulting, venture, finance) and by industry, including adjacent industries;
+   - try more cities and "remote" or "hybrid";
+   - search several job boards and company career pages, not one;
+   - include roles a notch above or below the ideal fit, and roles with a "not stated" deadline.
+   Only skip a role if it clearly fails the career stage, is closed, or has no real link.
+   Aim for 8 to 10 distinct, open roles. If MBA programs have closed for the season, fill the list with fitting post-MBA-level roles and say so in one line. Include a mix: some stretch roles (a real reach worth trying) and some where the candidate is a strong fit.
 
 Rules:
 - Only report roles you actually found in search results or fetched pages, with their real link. Never invent a role, company, link or requirement.
@@ -402,7 +408,27 @@ export async function matchJobs({ facts, preferences }) {
       ],
       logInput: { candidate_facts: confirmed, today, preferences: prefs },
     });
-    rolesText = `<web_search_report>\n${search.text}\n</web_search_report>`;
+    // Too few roles found: do one wider pass and merge, instead of ranking a thin list.
+    const countRoles = (t) => (String(t).match(/^\s*ROLE:/gim) || []).length;
+    const MIN_ROLES = 8;
+    let reportText = search.text, widened = false;
+    if (countRoles(reportText) < MIN_ROLES) {
+      widened = true;
+      const second = await runStep({
+        step: "job_matching",
+        label: "job_search_wider",
+        system: SEARCH_PROMPT,
+        content: [{ type: "text", text: `${candidate}\n\nA first search found only ${countRoles(reportText)} roles (below). Search WIDER and find at least ${Math.max(5, MIN_ROLES - countRoles(reportText))} MORE distinct open roles that are NOT already listed: other functions, industries, cities, remote/hybrid, other job boards and company career pages. Report only the new ones, same format.\n\n<already_found>\n${reportText}\n</already_found>` }],
+        tools: [
+          { type: "web_search_20250305", name: "web_search", max_uses: cfg.max_searches ?? 10, allowed_callers: ["direct"] },
+          { type: "web_fetch_20250910", name: "web_fetch", max_uses: cfg.max_page_reads ?? 8, allowed_callers: ["direct"] },
+        ],
+        logInput: { candidate_facts: confirmed, today, preferences: prefs, first_search_request_id: search.request_id, first_search_roles: countRoles(reportText) },
+      });
+      reportText = `${reportText}\n\n${second.text}`;
+      search = { ...search, steps: [...search.steps, ...second.steps], request_id: `${search.request_id}+${second.request_id}` };
+    }
+    rolesText = `<web_search_report>\n${reportText}\n</web_search_report>`;
     rolesForLog = `[web search report from request ${search.request_id}]`;
   } else {
     const roles = loadRolePool();
