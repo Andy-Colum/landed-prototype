@@ -7,7 +7,7 @@ const fill = (t, v) => String(t ?? '').replace(/\{(\w+)\}/g, (_, k) => v[k] ?? '
 
 const fresh = () => ({
   screen: 'welcome', tab: 'recs', view: null,
-  profile: { program: '', targetRoles: '', industries: '', locations: '', gradDate: '', workAuth: '', resumeName: '' },
+  profile: { studyMode: '', program: '', targetRoles: '', industries: '', locations: '', gradDate: '', workAuth: '', resumeName: '' },
   prefill: null, prefillStatus: null, prefillError: null, fileError: null, gradConflict: null, matchError: null, matchStale: false, prefDraft: null,
   facts: [], journal: [], draft: { date: '2026-11-10', type: 'project', text: '' },
   shortlist: null, rs: {}, penalties: {}, newRolesFound: false,
@@ -55,7 +55,7 @@ const userName = () => S.profile.name || D.sample_profile.name;
 /* Job matching only sees the facts the student confirmed (with their edits). Deleted and unconfirmed facts are never sent. */
 const matchFacts = () => S.facts.filter(f => f.status === 'confirmed').map(f => ({ id: f.id, category: f.category, text: f.text, ...(f.edited ? { edited_by_candidate: true } : {}) }));
 async function fetchMatch() {
-  const p = S.profile, preferences = { program: p.program, targetRoles: p.targetRoles, industries: p.industries, locations: p.locations, gradDate: p.gradDate, workAuth: p.workAuth };
+  const p = S.profile, preferences = { studyMode: STUDY_LABEL[p.studyMode] || '', program: p.program, targetRoles: p.targetRoles, industries: p.industries, locations: p.locations, gradDate: p.gradDate, workAuth: p.workAuth };
   return postAI('/api/match-jobs', { facts: matchFacts(), preferences });
 }
 function aiEval(role, req) {
@@ -243,11 +243,15 @@ function prefillStatus() {
   if (S.prefillStatus === 'error') return `<div class="notice small" style="margin-top:8px"><b>Landed couldn't read your resume to fill in the form.</b> ${esc(S.prefillError)} You can fill it in yourself, or <button class="btn sm" data-act="retryPrefill">Try again</button></div>`;
   return '';
 }
+const STUDY_LABEL = { 'full-time': 'Full-time student: wants INTERNSHIPS only', 'part-time': 'Part-time student: open to BOTH internships and full-time jobs' };
+const studySelect = bind => `<select data-bind="${bind}"><option value="">Choose one…</option><option value="full-time" ${(bind.startsWith('prefDraft') ? ({ ...S.profile, ...(S.prefDraft || {}) }) : S.profile).studyMode === 'full-time' ? 'selected' : ''}>Full-time student: looking for internships</option><option value="part-time" ${(bind.startsWith('prefDraft') ? ({ ...S.profile, ...(S.prefDraft || {}) }) : S.profile).studyMode === 'part-time' ? 'selected' : ''}>Part-time student: open to internships and full-time jobs</option></select>`;
 function vOnboarding() {
   const p = S.profile, busy = S.prefillStatus === 'reading';
   const inp = (k, label, ph) => `<div><label>${label} <span id="tag-${k}">${prefillTag(k)}</span></label><input type="text" data-bind="profile.${k}" value="${esc(p[k] ?? '')}" placeholder="${ph}" ${busy ? 'disabled' : ''}></div>`;
   return `<div class="wrap"><div class="logo">Landed<i></i></div><div class="card" style="margin-top:14px"><h2>Set up your profile</h2>
   <p class="mute small">Signed in as ${esc(userName())} · ${esc(D.school.office)}</p>
+  <label>Are you a full-time or part-time student?</label>${studySelect('profile.studyMode')}
+  <p class="small mute" style="margin:4px 0 12px">Full-time students are shown internships. Part-time students are shown a mix of internships and full-time jobs.</p>
   <label>Resume (PDF, under ${MAX_MB} MB, up to 3 pages)</label>
   <div class="card flat" style="border-style:dashed;text-align:center">${p.resumeName ? `📄 <b>${esc(p.resumeName)}</b>` : 'Drop your resume here, or choose a file'}<br>
   <input type="file" id="resume" accept="application/pdf,.pdf" style="margin-top:8px" ${busy ? 'disabled' : ''}>${p.resumeName || S.fileError ? '' : '<div class="small mute" style="margin-top:6px">Landed reads it and fills in the form below for you.</div>'}</div>
@@ -348,7 +352,7 @@ function vRecs() {
     <button class="btn pri" data-act="startOvernight">Simulate the overnight search</button></div>`;
   const list = ranked(), st = stretchRoles(), filt = filteredOut(), skipped = listed().filter(r => ['skipped', 'swapped'].includes(rs(r.id).status)), removed = listed().filter(r => rs(r.id).status === 'removed');
   const WHY5 = 'Landed shows a few roles it thinks are worth a tailored application, not an endless feed. It checked ' + D.search.totalRoles + ' postings overnight. You can always search again or open the roles it filtered out below.';
-  const src = S.ai ? `${S.ai.source === 'web_search' ? `found by AI web search (${S.ai.search_steps} search steps) and ` : ''}ranked by AI (${esc(S.ai.model)}) by relevance and predicted chance of an interview` : `ranked by predicted chance of an interview · ${list.length + st.length} picks from ${D.search.totalRoles} postings`;
+  const src = S.ai ? `${S.ai.source === 'web_search' ? `found by AI web search (${S.ai.search_steps} search steps) and ` : ''}ranked by AI (${esc(S.ai.model)}) by relevance and predicted chance of an interview${S.ai.dropped_links ? ` · ${S.ai.dropped_links} job${S.ai.dropped_links === 1 ? '' : 's'} hidden because the link did not work` : ''}` : `ranked by predicted chance of an interview · ${list.length + st.length} picks from ${D.search.totalRoles} postings`;
   return `${S.matchStale ? '<div class="notice"><b>Your preferences changed.</b> These matches are from before the change. <button class="btn sm pri" data-act="updateMatches">Update my matches</button></div>' : ''}
   ${S.ai?.summary ? `<div class="ai-box small"><span class="badge b-blue">AI read your resume</span> ${esc(S.ai.summary)}${S.ai.stage ? `<div style="margin-top:4px"><b>Career stage:</b> ${esc(S.ai.stage)}</div>` : ''}</div>` : ''}
   <div class="row sp"><div><h2>Top roles for you</h2><div class="mute small">${esc(D.search.shortlistDate)} · ${src} <span class="info" tabindex="0" role="img" aria-label="${esc(WHY5)}" data-tip="${esc(WHY5)}">i</span></div></div>
@@ -420,7 +424,7 @@ async function finishOvernight(direct) {
     m.roles.forEach(r => { r.role_id = 'web_' + r.role_id.replace(/[^a-z0-9_-]/gi, '').toLowerCase(); });
     S.webRoles = m.roles.map(webRole);
   } else S.webRoles = [];
-  S.ai = m.mode === 'real' ? { request_id: m.request_id, model: m.model, summary: m.candidate_summary, stage: m.candidate_stage, source: m.role_source, search_request_id: m.search_request_id, search_steps: m.search_steps, roles: Object.fromEntries(m.roles.filter(r => roleById(r.role_id)).map(r => [r.role_id, r])) } : null;
+  S.ai = m.mode === 'real' ? { request_id: m.request_id, model: m.model, summary: m.candidate_summary, stage: m.candidate_stage, source: m.role_source, search_request_id: m.search_request_id, search_steps: m.search_steps, dropped_links: m.dropped_broken_links || 0, roles: Object.fromEntries(m.roles.filter(r => roleById(r.role_id)).map(r => [r.role_id, r])) } : null;
   if (S.ai) {
     // A role with strong chances is never hidden: it stays on the list with a note explaining the AI's doubt.
     const shown = Object.values(S.ai.roles).filter(r => r.relevant || r.chance_band === 'high').sort((a, b) => a.rank - b.rank);
@@ -701,6 +705,7 @@ function vSettings() {
   const p = { ...S.profile, ...(S.prefDraft || {}) };
   const inp = (k, label, ph) => `<div><label>${label}</label><input type="text" data-bind="prefDraft.${k}" value="${esc(p[k] ?? '')}" placeholder="${ph}"></div>`;
   return `<h2>Settings</h2><div class="card"><h3>Preferences</h3><p class="small mute">Change anything, save, then update your matches. Blank industries or locations mean any.</p>
+  <label>Full-time or part-time student</label>${studySelect('prefDraft.studyMode')}
   <div class="grid2">${inp('program', 'Program', 'e.g. MBA')}${inp('gradDate', 'Graduation date', 'e.g. June 2028')}${inp('workAuth', 'Work authorization', 'e.g. US citizen')}${inp('targetRoles', 'Target roles', 'e.g. Product Management')}
   ${inp('industries', 'Industries <span class="small mute">(optional)</span>', 'blank = any')}${inp('locations', 'Locations <span class="small mute">(optional)</span>', 'blank = any')}</div>
   <div class="row" style="margin-top:10px"><button class="btn pri" data-act="savePrefs">Save preferences</button>${S.shortlist || S.matchError ? `<button class="btn ${S.matchStale ? 'go' : ''}" data-act="updateMatches">Update my matches</button>` : ''}
@@ -715,7 +720,7 @@ function vSettings() {
 const A = {
   signin() { log('sign_in'); go({ screen: 'onboarding' }); },
   // Fill with example works as before: Priya's preferences, and the sample resume in backend/sample_resume.txt.
-  fillExample() { setResume(null); Object.assign(S, { prefill: null, prefillStatus: null, prefillError: null, fileError: null }); S.profile = { program: 'MBA, Chicago Booth', ...D.sample_profile.prefs, resumeName: 'Priya_Shah_Resume.pdf' }; upd(); },
+  fillExample() { setResume(null); Object.assign(S, { prefill: null, prefillStatus: null, prefillError: null, fileError: null }); S.profile = { studyMode: 'full-time', program: 'MBA, Chicago Booth', ...D.sample_profile.prefs, resumeName: 'Priya_Shah_Resume.pdf' }; upd(); },
   // 1. Upload fills in the form. 2. Bad files are stopped first (here for type and size, on the server for everything else).
   uploadResume(f) {
     const reject = (msg, code) => { setResume(null); S.profile.resumeName = ''; S.fileError = msg; S.prefill = null; S.prefillStatus = null; log('resume_rejected', { file: f.name, size_kb: Math.round(f.size / 1024), code, checked_by: 'browser' }); upd(); };
@@ -746,7 +751,7 @@ const A = {
     const p = S.profile;
     if (S.prefillStatus === 'reading') return toast('Landed is still reading your resume. One moment.');
     if (!p.resumeName) return toast(S.fileError ? 'Please upload a different file first.' : 'Please upload your resume (PDF).');
-    const missing = [['program', 'Program'], ['gradDate', 'Graduation date'], ['workAuth', 'Work authorization'], ['targetRoles', 'Target roles']].filter(([k]) => !String(p[k] ?? '').trim()).map(([, l]) => l);
+    const missing = [['studyMode', 'Full-time or part-time student'], ['program', 'Program'], ['gradDate', 'Graduation date'], ['workAuth', 'Work authorization'], ['targetRoles', 'Target roles']].filter(([k]) => !String(p[k] ?? '').trim()).map(([, l]) => l);
     if (missing.length) return toast(`Please fill in: ${missing.join(', ')}. Industries and locations are optional.`);
     // How accurate was the form filling? Every field: what the AI said, where from, and what the student kept.
     if (S.prefill) log('prefill_review', { fields: Object.fromEntries(Object.entries(S.prefill.fields).map(([k, a]) => [k, { ai_value: a.value, ai_source: a.source, final_value: String(p[k] ?? '').trim(), changed: a.value !== String(p[k] ?? '').trim() }])) });
@@ -1024,9 +1029,9 @@ const A = {
   pauseSearch() { S.paused = true; log('search_paused'); toast('Search paused.'); upd(); },
   resumeSearch() { S.paused = false; log('search_resumed'); upd(); },
   savePrefs() {
-    const d = S.prefDraft || {}, keys = ['program', 'targetRoles', 'industries', 'locations', 'gradDate', 'workAuth'];
+    const d = S.prefDraft || {}, keys = ['studyMode', 'program', 'targetRoles', 'industries', 'locations', 'gradDate', 'workAuth'];
     const changes = keys.filter(k => k in d && String(d[k]).trim() !== String(S.profile[k] ?? '').trim()).map(k => ({ field: k, from: S.profile[k] ?? '', to: String(d[k]).trim() }));
-    const blank = changes.filter(c => !c.to && ['program', 'targetRoles', 'gradDate', 'workAuth'].includes(c.field));
+    const blank = changes.filter(c => !c.to && ['studyMode', 'program', 'targetRoles', 'gradDate', 'workAuth'].includes(c.field));
     if (blank.length) return toast('Program, target roles, graduation date and work authorization can\'t be blank.');
     S.prefDraft = null;
     if (!changes.length) { toast('No changes to save.'); return upd(); }
