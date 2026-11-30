@@ -68,9 +68,21 @@ function webRole(a) {
   let host = ''; try { host = new URL(a.url).hostname.replace(/^www\./, ''); } catch {}
   return { id: a.role_id, company: a.company, title: a.title, shortTitle: a.title, location: a.location, deadline: a.deadline || 'Not stated',
     source: host || 'Web search', url: a.url, interviewChance: +a.interview_chance || 0, tags: [], offerTerms: a.start || a.employment_type,
-    employmentType: a.employment_type, start: a.start, requirements: a.requirements.map(q => ({ id: q.requirement_id, kind: 'judgment', text: q.text })) };
+    employmentType: a.employment_type, start: a.start, urlStatus: a.url_status, urlMentionsCompany: a.url_mentions_company, requirements: a.requirements.map(q => ({ id: q.requirement_id, kind: 'judgment', text: q.text })) };
 }
-const postingLink = role => role.url ? ` · <a href="${esc(role.url)}" target="_blank" rel="noopener">View posting ↗</a>` : '';
+const LINK_STATUS = {
+  live: ['b-eligible', '✓ Link works', 'We opened this link and the page loaded.'],
+  closed: ['b-input', 'Posting may be closed', 'The page loads but says the role is closed or filled.'],
+  dead: ['b-not', '✕ Link broken (404)', 'This link returns "not found". The job may not exist or has been taken down.'],
+  unreachable: ['b-not', '✕ Link unreachable', 'We could not open this link. It may be invalid or the site is down.'],
+  invalid: ['b-not', '✕ Invalid link', 'This is not a usable public web link.'],
+  blocked: ['b-gray', 'Could not auto-check', 'The site blocks automated checks (common for LinkedIn and job boards). Click the link to check by hand.']
+};
+const postingLink = role => {
+  if (!role.url) return ` · <span class="badge b-gray" title="This role comes from the built-in sample list, so there is no real posting to open. Switch job_matching.role_source to web_search in config.json for real postings.">Sample role: no real posting</span>`;
+  const st = LINK_STATUS[role.urlStatus], warn = role.urlStatus === 'live' && role.urlMentionsCompany === false ? ' (page does not mention the company)' : '';
+  return ` · <a href="${esc(role.url)}" target="_blank" rel="noopener noreferrer">View real posting ↗</a>${st ? ` <span class="badge ${st[0]}" title="${esc(st[2] + warn)}">${st[1]}${warn ? ' ⚠' : ''}</span>` : ''}`;
+};
 const pct = x => Math.round((+x || 0) * 100) + '%';
 function aiBox(role) {
   const a = S.ai?.roles?.[role.id]; if (!a) return '';

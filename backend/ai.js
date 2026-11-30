@@ -357,6 +357,25 @@ async function runStep({ step, label, system, content, schema, tools, logInput }
 /* ------------------------------------------------------------------ */
 /* 2b. Job matching: uses ONLY the facts the student confirmed         */
 /* ------------------------------------------------------------------ */
+// Opens each posting link the AI returned and reports whether the page is really there, so a made-up or expired
+// link shows up as a warning instead of looking like a real job. Only checks http(s) links to public hosts.
+const PRIVATE_HOST = /^(localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.|\[|.*\.(local|internal)$)/i;
+const DEAD_TEXT = /no longer (available|accepting)|position (has been|is) (filled|closed)|job (is )?(closed|expired|not found)|this job (has expired|is no longer)|page (you.re looking for )?(not found|doesn.t exist)/i;
+export async function checkPostingUrl(url, company = "") {
+  let u; try { u = new URL(url); } catch { return { url_status: "none" }; }
+  if (!/^https?:$/.test(u.protocol) || PRIVATE_HOST.test(u.hostname)) return { url_status: "invalid" };
+  try {
+    const r = await fetch(u, { redirect: "follow", signal: AbortSignal.timeout(8000), headers: { "User-Agent": "Mozilla/5.0 (compatible; LandedLinkCheck/1.0)", Accept: "text/html" } });
+    if (r.status === 404 || r.status === 410) return { url_status: "dead", url_http: r.status };
+    if (r.status === 401 || r.status === 403 || r.status === 429 || r.status === 999) return { url_status: "blocked", url_http: r.status }; // site refuses bots: we can't tell
+    if (!r.ok) return { url_status: "unreachable", url_http: r.status };
+    const text = (await r.text()).slice(0, 400000);
+    if (DEAD_TEXT.test(text)) return { url_status: "closed", url_http: r.status };
+    const first = String(company).toLowerCase().split(/\s+/)[0];
+    return { url_status: "live", url_http: r.status, url_mentions_company: first ? text.toLowerCase().includes(first) : null };
+  } catch { return { url_status: "unreachable" }; }
+}
+
 // facts = the confirmed facts from "Verify your profile" (edits included, deleted facts never sent).
 export async function matchJobs({ facts, preferences }) {
   const cfg = loadConfig().job_matching;
@@ -398,6 +417,10 @@ export async function matchJobs({ facts, preferences }) {
     schema: OUTPUT_SCHEMA,
     logInput: { candidate_facts: confirmed, today, preferences: prefs, open_roles: rolesForLog, ...(search ? { search_request_id: search.request_id } : {}) },
   });
+  if (search && Array.isArray(result.roles)) {
+    const checks = await Promise.all(result.roles.map((r) => (r.url ? checkPostingUrl(r.url, r.company) : { url_status: "none" })));
+    result.roles = result.roles.map((r, i) => ({ ...r, ...checks[i] }));
+  }
   return { ...result, role_source: search ? "web_search" : "sample_list", search_request_id: search?.request_id ?? null, search_steps: search?.steps?.length ?? 0 };
 }
 
